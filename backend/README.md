@@ -10,8 +10,11 @@ called in this step.
 From the repository root:
 
 ```bash
+docker compose -p ai-tier -f ai-tier/docker-compose.ai.yml up -d
 docker compose -f docker-compose.web.yml up -d --build
 ```
+
+Start the AI tier first: it creates `ai-tier_app_backend_net`, which the web Compose file joins as an external network. The backend joins both the web default network (for frontend access) and this shared network (for AI access). Compose sets `OLLAMA_BASE_URL=http://ai-lb:11434` in the backend container. This configures connectivity; `/api/ask` still uses the explicitly enabled mock mode until live orchestration is implemented. Stop the web stack before taking down the AI tier so the shared network can be removed.
 
 The backend Dockerfile uses Python 3.12, installs `requirements.txt`, copies the `backend` package under `/app`, and runs Uvicorn on `0.0.0.0:8001`. Web Nginx forwards `/api/` to `backend:8001`; only Nginx is published on host port 8080. Use `http://localhost:8080/api/ask` for the sample curl below when using Compose. In Codespaces, forward port 8080 for browser access.
 
@@ -69,4 +72,4 @@ python -m pip install -r backend/requirements-dev.txt
 python -m pytest backend/tests -q
 ```
 
-Frontend submission, Nginx routing, and the container mock path are connected. See the [integration check record](../docs/integration-checks.md). Structured AI generation, retrieval, and live orchestration remain future work. The Compose backend port is internal, so its `/docs` page is not directly available on host port 8001; use the direct API development command above for that page.
+Frontend submission, Nginx routing, and the container mock path are connected. See the [integration check record](../docs/integration-checks.md). Standalone structured AI generation is available in `backend/ai_client.py`; retrieval and live API orchestration remain future work. From the repository root, run `python -m backend.ai_client` to check generation with hand-supplied Python documentation against local Ollama. The client reuses `AskRequest`, `Section`, and `AskResponse` from `backend/models.py`. Set `OLLAMA_BASE_URL` to override the default `http://127.0.0.1:11434`. The `get_embedding()` helper continues to use `nomic-embed-text`. The Compose backend port is internal, so its `/docs` page is not directly available on host port 8001; use the direct API development command above for that page.

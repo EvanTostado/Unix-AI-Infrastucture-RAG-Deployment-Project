@@ -7,9 +7,12 @@ Plain HTML, CSS, and JavaScript provide a form connected to the FastAPI backend 
 Install Docker with the Docker Compose plugin. Run from the repository root:
 
 ```bash
+docker compose -p ai-tier -f ai-tier/docker-compose.ai.yml up -d
 docker compose -f docker-compose.web.yml up -d --build
 docker compose -f docker-compose.web.yml ps
 ```
+
+Start the AI tier first with project name `ai-tier`: it creates the shared `ai-tier_app_backend_net` network required by the web Compose backend. The backend joins this network and the web default network, and uses `OLLAMA_BASE_URL=http://ai-lb:11434`. If that AI tier is already running, proceed directly to the web commands. The first AI startup downloads the models; see the [AI-tier setup instructions](../ai-tier/SETUP.md).
 
 Open `http://localhost:8080`. Select **Load example**, then **Get explanation**. Expect a development mock notice and Meaning, Cause, Fix, and Reasoning sections, with the fix code rendered separately. The API returns HTTP 200 with `status: "mock"`.
 
@@ -25,7 +28,14 @@ The Dockerfile copies frontend assets into the image; there is no source bind mo
 docker compose -f docker-compose.web.yml up -d --build frontend
 ```
 
-Then hard-refresh: **Ctrl+Shift+R** on Windows/Linux, **Command+Shift+R** on Mac. Rebuild both services with the startup command if backend code also changed. Stop with `docker compose -f docker-compose.web.yml down`.
+Then hard-refresh: **Ctrl+Shift+R** on Windows/Linux, **Command+Shift+R** on Mac. Rebuild both web services with `docker compose -f docker-compose.web.yml up -d --build` if backend code also changed, keeping the AI tier running.
+
+To stop both stacks, run from the repository root in this order so the backend releases the shared AI network:
+
+```bash
+docker compose -f docker-compose.web.yml down
+docker compose -p ai-tier -f ai-tier/docker-compose.ai.yml down
+```
 
 ## Behavior and files
 
@@ -40,10 +50,11 @@ The form checks for blank fields, preserves submitted strings in the JSON reques
 | `nginx.conf` | Serves static files and forwards `/api/` unchanged to `http://backend:8001`. |
 | `Dockerfile` | Builds the Nginx image with configuration and static assets. |
 
-The backend is reachable by service name on the Compose network; host port 8080 maps to Nginx port 80. The backend does not need a host port mapping for the browser flow. Ollama and a database are not required for mock mode.
+The backend is reachable by service name on the web default network; host port 8080 maps to Nginx port 80. The backend does not need a host port mapping for the browser flow. Mock mode makes no Ollama or database calls, but Compose startup requires the shared AI network to exist.
 
 ## Troubleshooting
 
+- **External network `ai-tier_app_backend_net` not found:** start the AI tier using the first startup command above, including `-p ai-tier`, then start the web stack again.
 - **Browser cannot connect:** check `docker compose -f docker-compose.web.yml ps` and the Codespaces 8080 forward. Inspect logs with `docker compose -f docker-compose.web.yml logs --tail 50 frontend backend`.
 - **Old UI or JavaScript:** rebuild the frontend and hard-refresh. Check the Network tab's `/app.js` response for the current fetch code.
 - **Generic retrieval error:** confirm the page uses the Compose/forwarded URL. In browser developer tools, inspect the `/api/ask` request URL, HTTP status, and response. HTML proxy errors also trigger this message because JSON parsing fails.

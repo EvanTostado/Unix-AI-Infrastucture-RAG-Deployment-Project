@@ -3,7 +3,7 @@
 This tier is separate from the connected frontend/FastAPI mock stack. To test the web form, follow the [repository startup instructions](../README.md#run-the-frontend-and-api); Ollama is not needed. Starting this AI tier does not connect live generation or retrieval to `/api/ask`.
 
 # **1. Download the Files from GITHUB**
-This will only download the ai-tier folder
+This downloads the AI tier and the backend package containing its Python client.
 ```
 # 1. Initialize Git inside your current empty folder
 git init
@@ -13,9 +13,9 @@ git remote add origin https://github.com/EvanTostado/Unix-AI-Infrastucture-RAG-D
 
 # 3. Turn on sparse-checkout and tell it WHICH subfolder you want
 git sparse-checkout init --cone
-git sparse-checkout set ai-tier
+git sparse-checkout set ai-tier backend
 
-# 4. Pull from GitHub (only 'ai-tier' will download into this folder!)
+# 4. Pull the selected folders from GitHub
 git pull origin main
 ```
 You could also just download the whole project with
@@ -38,22 +38,22 @@ First test that its running
 sudo docker ps
 ```
 There should be 3 containers running the load balancer and 2 ollama containers
-Next test the standalone client (Python 3, from `ai-tier/`):
+Next test the standalone client (Python 3.11 or newer, from the repository root):
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install requests
-python ai_client.py
+python -m pip install -r backend/requirements.txt
+python -m backend.ai_client
 ```
 
-The client uses `http://127.0.0.1:11434` on the host and still contains a Linux administration example. It does not call the web API. For container-to-container access, `http://ai-lb:11434` requires membership in the AI tier's network; the separate web Compose stack does not currently join it.
+The client lives in `backend/ai_client.py` and runs a Python TypeError example with hand-supplied documentation. It reads `OLLAMA_BASE_URL` from the environment, defaulting to `http://127.0.0.1:11434` on the host. It does not call the web API. The web Compose backend joins the AI tier's `ai-tier_app_backend_net` network and sets `OLLAMA_BASE_URL=http://ai-lb:11434` for container-to-container access. Start this AI tier before the web stack; stop the web stack before taking this tier down.
 The script has two main functions:
 get_embedding(text)
  - will return the vector for a chunk to be used in the database
  - queries the embedding model
-ask_rag_llm(question, retrieved_chunks)
- - will take a question and the relevant chunks taken from the database
- - returns metrics and answer to the question
+ask_rag_llm(request, retrieved_chunks)
+ - takes an `AskRequest` from `backend.models` and a list of `RetrievedChunk` objects from `backend.ai_client` supplied by the caller
+ - returns a validated `AskResponse` with four ordered `Section` objects, sources, and available metrics; retrieval is not implemented yet
 
 ## Stop the AI tier
 
