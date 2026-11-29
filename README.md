@@ -44,7 +44,7 @@ It is important to notice the dataset includes information about third-party dat
 | Request routing | Web Nginx serves the UI on host port 8080 and proxies `/api/` to `backend:8001`. The separate AI Nginx provides least-connections balancing, rate limiting, timeouts, and retries. |
 | Python client | Helpers for generating embeddings and requesting answers using caller-supplied document chunks. Uses shared request/response models for structured Python explanations, retrieved sources, and inference metrics, with rate-limit and request-failure handling. |
 | Application API | FastAPI `POST /api/ask` with strict request/response validation and explicit development mock mode. Live mode returns unavailable until retrieval and inference are connected. |
-| Retrieval and integration | Frontend-to-backend communication is connected in mock mode. Document ingestion, a vector store, retrieval logic, and live AI orchestration are not implemented in this checkout. |
+| Retrieval and integration | PDF ingestion and PostgreSQL/pgvector storage are available in `database-rag/`. The backend can reach the private database; `/api/ask` retrieval and live AI orchestration remain pending. |
 | GCP deployment | Deployment target; cloud infrastructure and deployment automation are not included yet. |
 
 **The web stack currently runs in development mock mode.** The browser calls the backend, which returns the same fixed TypeError explanation for every valid request. It makes no AI requests, performs no document retrieval, and never executes submitted code. The mock is a connection check, not a diagnosis of the submitted input.
@@ -87,7 +87,7 @@ The web load balancer distributes browser traffic across the web replicas. The a
 5. Route inference through Nginx to an Ollama replica.
 6. Return an explanation and supporting sources to the frontend.
 
-The repository provides the inference configuration, client helpers, and a validation/mock API for parts of this workflow. Browser-to-API integration is implemented; indexing, retrieval, and live API orchestration remain future work.
+The repository provides the inference configuration, client helpers, and a validation/mock API for parts of this workflow. Browser-to-API integration and offline PDF indexing are implemented; API retrieval and live AI orchestration remain future work.
 
 ## Repository layout
 
@@ -125,15 +125,22 @@ Prerequisites: Docker with the Docker Compose plugin and internet access for the
 
 ```bash
 docker compose -p ai-tier -f ai-tier/docker-compose.ai.yml up -d
+docker compose -f database-rag/docker-compose.db.yml up -d --wait postgres
 docker compose -f docker-compose.web.yml up -d --build
 docker compose -f docker-compose.web.yml ps
 ```
 
-Start the AI tier first to create the shared `ai-tier_app_backend_net` network. The backend joins it alongside the web default network and uses `OLLAMA_BASE_URL=http://ai-lb:11434`. If the AI tier is already running with project name `ai-tier`, proceed directly to starting or rebuilding the web stack.
+Start the AI and database tiers first to create the shared `ai-tier_app_backend_net`
+and `rag-network` networks. The backend joins both alongside the web default
+network, uses `OLLAMA_BASE_URL=http://ai-lb:11434`, and connects to PostgreSQL at
+`postgres:5432` with credentials from `database-rag/.env`. PostgreSQL has no
+published host port. See [backend setup](backend/README.md) for the read-only
+database verification command. If those tiers are already running, proceed
+directly to starting or rebuilding the web stack.
 
 Open `http://localhost:8080`, then select **Load example → Get explanation**. In GitHub Codespaces, add `8080` in the **Ports** tab with **Forward a Port**, then use its **Open in Browser** link. Ports 3000 and 3001 are not the web endpoint configured by this Compose file.
 
-The request path is browser → web Nginx on port 8080 → FastAPI at `backend:8001` on the Compose network. The backend is not published directly to the host. Compose explicitly sets `API_MOCK_MODE: "true"` (underscores are required). The mock flow makes no inference or database calls, though Compose startup requires the shared AI network to exist.
+The request path is browser → web Nginx on port 8080 → FastAPI at `backend:8001` on the Compose network. The backend is not published directly to the host. Compose explicitly sets `API_MOCK_MODE: "true"` (underscores are required). The mock flow makes no inference or database calls, though Compose startup requires the shared AI and database networks to exist.
 
 Opening `index.html` directly, using Live Preview, or serving the folder with `python -m http.server` does not provide the `/api/` proxy. Use the Compose URL for integration testing.
 
@@ -151,7 +158,7 @@ Hard-refresh the browser with **Ctrl+Shift+R** (Windows/Linux) or **Command+Shif
 docker compose -f docker-compose.web.yml down
 ```
 
-See [frontend startup and troubleshooting](frontend/README.md), [backend setup and configuration](backend/README.md), and [integration checks](docs/integration-checks.md). The backend README also covers running the API directly on host port 8001 for API-only development.
+See [frontend startup and troubleshooting](frontend/README.md), [backend setup and configuration](backend/README.md), [document ingestion](database-rag/README.md), and [integration checks](docs/integration-checks.md). The backend README also covers running the API directly on host port 8001 for API-only development.
 
 ## Run the AI inference tier
 

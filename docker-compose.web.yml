@@ -9,15 +9,23 @@ services:
   backend:
     build:
       context: ./backend
+    env_file:
+      - ./database-rag/.env
     environment:
       API_MOCK_MODE: "true"
       OLLAMA_BASE_URL: "http://ai-lb:11434"
+      DB_HOST: postgres
+      DB_PORT: "5432"
     networks:
       - default
       - app_backend_net
+      - rag-network
     restart: unless-stopped
 
 networks:
+  rag-network:
+    external: true
+    name: rag-network
   app_backend_net:
     external: true
     name: ai-tier_app_backend_net

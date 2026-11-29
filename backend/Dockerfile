@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY __init__.py app.py models.py ai_client.py ./backend/
+COPY __init__.py app.py models.py ai_client.py check_database.py retrieval.py ./backend/
 
 EXPOSE 8001
 
