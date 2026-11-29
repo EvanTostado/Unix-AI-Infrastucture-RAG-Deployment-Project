@@ -1,0 +1,66 @@
+services:
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: postgres-pgvector
+
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+
+    volumes:
+      - /mnt/rag_lvm/postgres_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+    networks:
+      - rag-network
+
+  ingestion:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: rag-ingestion
+
+    restart: unless-stopped
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+
+      DOCUMENTS_DIR: /data/documents
+      CHECKPOINT_DIR: /data/checkpoints
+
+    volumes:
+      - ./documents:/data/documents:ro
+      - ./checkpoints:/data/checkpoints
+      - ./logs:/data/logs
+
+    networks:
+      - rag-network
+      - app_backend_net
+
+networks:
+  rag-network:
+    driver: bridge
+  
+  app_backend_net:
+    external: true
+    name: ai-tier_app_backend_net
