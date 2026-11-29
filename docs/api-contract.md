@@ -69,13 +69,13 @@ The planned live integration targets the PostgreSQL `embeddings` table from the 
 
 The retrieval implementation ranks chunks by cosine distance and applies a configurable relevance policy. Select an initial top-k (for example 4), then tune the relevance cutoff using representative troubleshooting questions; no universal threshold is assumed. Bound the supplied context to the generation model's context budget.
 
-Map retrieved records to the current AI client as follows:
+Map retrieved records to `RetrievedChunk` in `backend/ai_client.py` as follows:
 
 | Stored field | Internal AI-client field | Public source field |
 | --- | --- | --- |
-| id | chunk_id (new metadata field) | chunk_id |
+| id | chunk_id | chunk_id |
 | text | content | Not included in the source object |
-| metadata.source | source | Do not expose the internal path |
+| metadata.source | Derive file_name if absent | Do not expose the internal path |
 | metadata.file_name | file_name | file_name |
 | metadata.title | title | title |
 
@@ -145,6 +145,6 @@ Run the UI through `docker-compose.web.yml`, not a standalone static preview. Se
 
 1. Implemented: request/response models and POST /api/ask with an explicit mock mode.
 2. Implemented for mock mode: Nginx API proxy routing, frontend submission, and section rendering. UI labels, source rendering, and limit alignment remain.
-3. Adapt ai_client.py to Python scope and validate structured generation; preserve available metrics.
+3. Verify structured Python generation in `backend/ai_client.py` locally; preserve available metrics. The standalone client is adapted; live API orchestration remains pending.
 4. Add pgvector retrieval against the database branch schema and wire the live flow.
 5. Verify the connected services on shared Docker networks before VM deployment.

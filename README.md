@@ -42,14 +42,14 @@ It is important to notice the dataset includes information about third-party dat
 | AI inference | Ollama configured with `qwen2.5:1.5b` for generation and `nomic-embed-text` for embeddings. |
 | Container orchestration | `docker-compose.web.yml` builds frontend Nginx and Python 3.12 API containers. The separate AI Compose file manages model initialization, two inference replicas, shared model storage, and an AI proxy. |
 | Request routing | Web Nginx serves the UI on host port 8080 and proxies `/api/` to `backend:8001`. The separate AI Nginx provides least-connections balancing, rate limiting, timeouts, and retries. |
-| Python client | Helpers for generating embeddings and requesting answers using caller-supplied document chunks. Responses include source names and inference metrics, with rate-limit and request-failure handling. |
+| Python client | Helpers for generating embeddings and requesting answers using caller-supplied document chunks. Uses shared request/response models for structured Python explanations, retrieved sources, and inference metrics, with rate-limit and request-failure handling. |
 | Application API | FastAPI `POST /api/ask` with strict request/response validation and explicit development mock mode. Live mode returns unavailable until retrieval and inference are connected. |
 | Retrieval and integration | Frontend-to-backend communication is connected in mock mode. Document ingestion, a vector store, retrieval logic, and live AI orchestration are not implemented in this checkout. |
 | GCP deployment | Deployment target; cloud infrastructure and deployment automation are not included yet. |
 
 **The web stack currently runs in development mock mode.** The browser calls the backend, which returns the same fixed TypeError explanation for every valid request. It makes no AI requests, performs no document retrieval, and never executes submitted code. The mock is a connection check, not a diagnosis of the submitted input.
 
-The AI client's prompt, fallback message, and standalone test still refer to Linux administration. They are scaffolding that needs to be adapted to the Python troubleshooting scope before integration.
+The standalone AI client in `backend/ai_client.py` generates structured Python troubleshooting explanations from caller-supplied context. Retrieval and live API orchestration remain future work.
 
 ## Intended RAG workflow
 
@@ -103,6 +103,7 @@ The repository provides the inference configuration, client helpers, and a valid
 │   ├── Dockerfile                # Python 3.12 + Uvicorn on port 8001
 │   ├── app.py                    # POST /api/ask and envelope error handling
 │   ├── models.py                 # Validated request and response models
+│   ├── ai_client.py              # Embedding and structured generation helpers
 │   └── tests/test_api.py         # Request and response contract checks
 ├── frontend/
 │   ├── README.md                 # Compose/Codespaces startup and troubleshooting
@@ -115,8 +116,7 @@ The repository provides the inference configuration, client helpers, and a valid
 └── ai-tier/
     ├── SETUP.md                  # AI-tier setup notes
     ├── docker-compose.ai.yml     # Model initialization, inference, and proxy services
-    ├── nginx-ai.conf             # Load balancing and request limits
-    └── ai_client.py              # Embedding and context-based generation helpers
+    └── nginx-ai.conf             # Load balancing and request limits
 ```
 
 ## Run the frontend and API
@@ -152,7 +152,7 @@ See [frontend startup and troubleshooting](frontend/README.md), [backend setup a
 
 ## Run the AI inference tier
 
-Prerequisites: Docker with the Docker Compose plugin, Python 3, internet access for the initial image/model downloads, and sufficient disk and memory for two model-serving replicas. The Compose configuration sets a 3,500 MB memory limit per inference replica, plus resources for the proxy and initialization service.
+Prerequisites: Docker with the Docker Compose plugin, Python 3.11 or newer, internet access for the initial image/model downloads, and sufficient disk and memory for two model-serving replicas. The Compose configuration sets a 3,500 MB memory limit per inference replica, plus resources for the proxy and initialization service.
 
 From the repository root:
 
@@ -164,20 +164,20 @@ docker compose -p ai-tier -f docker-compose.ai.yml ps
 
 The explicit project name matches the replica hostnames referenced in `nginx-ai.conf`. The initialization container downloads both models into `ai-tier/models/` before the inference replicas start. That initialization container is expected to exit after staging the models.
 
-The proxy exposes the inference endpoint at `http://127.0.0.1:11434` on the host. Within the Compose backend network, the proxy is available at `http://ai-lb:11434`; the Python client's URL must be adjusted if it runs there.
+The proxy exposes the inference endpoint at `http://127.0.0.1:11434` on the host. Within the Compose backend network, the proxy is available at `http://ai-lb:11434`; set `OLLAMA_BASE_URL=http://ai-lb:11434` if the Python client runs there. The client reads `OLLAMA_BASE_URL` from the environment and defaults to `http://127.0.0.1:11434`.
 
-To try the standalone client in a virtual environment, while still in `ai-tier/`:
+To try the standalone client in a virtual environment, run from the repository root:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install requests
-python ai_client.py
+python -m pip install -r backend/requirements.txt
+python -m backend.ai_client
 ```
 
-This runs the existing Linux administration example with hardcoded context. It checks the inference path without a vector database or frontend connection. The client reports source names, token throughput, total inference latency, and an estimated time to first token based on Ollama timings; generation is requested without streaming.
+This runs a Python TypeError example with hand-supplied context. It checks the inference path without a vector database or frontend connection. The client reports source names, token throughput, total inference latency, and an estimated time to first token based on Ollama timings; generation is requested without streaming.
 
-To stop the AI services:
+To stop the AI services, run from `ai-tier/`:
 
 ```bash
 docker compose -p ai-tier -f docker-compose.ai.yml down
