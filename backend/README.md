@@ -10,8 +10,11 @@ called in this step.
 From the repository root:
 
 ```bash
+docker compose -p ai-tier -f ai-tier/docker-compose.ai.yml up -d
 docker compose -f docker-compose.web.yml up -d --build
 ```
+
+Start the AI tier first: it creates `ai-tier_app_backend_net`, which the web Compose file joins as an external network. The backend joins both the web default network (for frontend access) and this shared network (for AI access). Compose sets `OLLAMA_BASE_URL=http://ai-lb:11434` in the backend container. This configures connectivity; `/api/ask` still uses the explicitly enabled mock mode until live orchestration is implemented. Stop the web stack before taking down the AI tier so the shared network can be removed.
 
 The backend Dockerfile uses Python 3.12, installs `requirements.txt`, copies the `backend` package under `/app`, and runs Uvicorn on `0.0.0.0:8001`. Web Nginx forwards `/api/` to `backend:8001`; only Nginx is published on host port 8080. Use `http://localhost:8080/api/ask` for the sample curl below when using Compose. In Codespaces, forward port 8080 for browser access.
 

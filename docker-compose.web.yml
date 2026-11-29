@@ -11,4 +11,13 @@ services:
       context: ./backend
     environment:
       API_MOCK_MODE: "true"
+      OLLAMA_BASE_URL: "http://ai-lb:11434"
+    networks:
+      - default
+      - app_backend_net
     restart: unless-stopped
+
+networks:
+  app_backend_net:
+    external: true
+    name: ai-tier_app_backend_net

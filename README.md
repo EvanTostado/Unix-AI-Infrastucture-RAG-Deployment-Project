@@ -124,13 +124,16 @@ The repository provides the inference configuration, client helpers, and a valid
 Prerequisites: Docker with the Docker Compose plugin and internet access for the first image/dependency downloads. From the repository root:
 
 ```bash
+docker compose -p ai-tier -f ai-tier/docker-compose.ai.yml up -d
 docker compose -f docker-compose.web.yml up -d --build
 docker compose -f docker-compose.web.yml ps
 ```
 
+Start the AI tier first to create the shared `ai-tier_app_backend_net` network. The backend joins it alongside the web default network and uses `OLLAMA_BASE_URL=http://ai-lb:11434`. If the AI tier is already running with project name `ai-tier`, proceed directly to starting or rebuilding the web stack.
+
 Open `http://localhost:8080`, then select **Load example → Get explanation**. In GitHub Codespaces, add `8080` in the **Ports** tab with **Forward a Port**, then use its **Open in Browser** link. Ports 3000 and 3001 are not the web endpoint configured by this Compose file.
 
-The request path is browser → web Nginx on port 8080 → FastAPI at `backend:8001` on the Compose network. The backend is not published directly to the host. Compose explicitly sets `API_MOCK_MODE: "true"` (underscores are required). Ollama and a database are not needed for this mock flow.
+The request path is browser → web Nginx on port 8080 → FastAPI at `backend:8001` on the Compose network. The backend is not published directly to the host. Compose explicitly sets `API_MOCK_MODE: "true"` (underscores are required). The mock flow makes no inference or database calls, though Compose startup requires the shared AI network to exist.
 
 Opening `index.html` directly, using Live Preview, or serving the folder with `python -m http.server` does not provide the `/api/` proxy. Use the Compose URL for integration testing.
 
@@ -164,7 +167,7 @@ docker compose -p ai-tier -f docker-compose.ai.yml ps
 
 The explicit project name matches the replica hostnames referenced in `nginx-ai.conf`. The initialization container downloads both models into `ai-tier/models/` before the inference replicas start. That initialization container is expected to exit after staging the models.
 
-The proxy exposes the inference endpoint at `http://127.0.0.1:11434` on the host. Within the Compose backend network, the proxy is available at `http://ai-lb:11434`; set `OLLAMA_BASE_URL=http://ai-lb:11434` if the Python client runs there. The client reads `OLLAMA_BASE_URL` from the environment and defaults to `http://127.0.0.1:11434`.
+The proxy exposes the inference endpoint at `http://127.0.0.1:11434` on the host. The web Compose backend joins the AI tier's `ai-tier_app_backend_net` network and sets `OLLAMA_BASE_URL=http://ai-lb:11434`. The client reads `OLLAMA_BASE_URL` from the environment and defaults to `http://127.0.0.1:11434` for host use.
 
 To try the standalone client in a virtual environment, run from the repository root:
 
@@ -177,7 +180,7 @@ python -m backend.ai_client
 
 This runs a Python TypeError example with hand-supplied context. It checks the inference path without a vector database or frontend connection. The client reports source names, token throughput, total inference latency, and an estimated time to first token based on Ollama timings; generation is requested without streaming.
 
-To stop the AI services, run from `ai-tier/`:
+Stop the web stack before the AI tier so its shared network can be removed. To stop the AI services, run from `ai-tier/`:
 
 ```bash
 docker compose -p ai-tier -f docker-compose.ai.yml down

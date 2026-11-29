@@ -46,7 +46,7 @@ python -m pip install -r backend/requirements.txt
 python -m backend.ai_client
 ```
 
-The client lives in `backend/ai_client.py` and runs a Python TypeError example with hand-supplied documentation. It reads `OLLAMA_BASE_URL` from the environment, defaulting to `http://127.0.0.1:11434` on the host. It does not call the web API. For container-to-container access, `http://ai-lb:11434` requires membership in the AI tier's network; the separate web Compose stack does not currently join it.
+The client lives in `backend/ai_client.py` and runs a Python TypeError example with hand-supplied documentation. It reads `OLLAMA_BASE_URL` from the environment, defaulting to `http://127.0.0.1:11434` on the host. It does not call the web API. The web Compose backend joins the AI tier's `ai-tier_app_backend_net` network and sets `OLLAMA_BASE_URL=http://ai-lb:11434` for container-to-container access. Start this AI tier before the web stack; stop the web stack before taking this tier down.
 The script has two main functions:
 get_embedding(text)
  - will return the vector for a chunk to be used in the database
