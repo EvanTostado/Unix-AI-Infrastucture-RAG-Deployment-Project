@@ -112,6 +112,108 @@ def quote_candidates(request: AskRequest, chunks: list[RetrievedChunk]) -> tuple
              for index, (_, chunk_id, text) in enumerate(candidates[:4], 1)}, foreign_names)
 
 
+def _statement_value(tree: ast.Module) -> ast.expr | None:
+    if len(tree.body) != 1:
+        return None
+    statement = tree.body[0]
+    if isinstance(statement, (ast.Expr, ast.Assign, ast.AnnAssign)):
+        return statement.value
+    return None
+
+
+def answer_consistency(
+    request: AskRequest, generated: GeneratedAnswer, corrected_tree: ast.Module,
+) -> str:
+    """Check visible advice against code; derive known literal causes without execution.
+
+    These checks cover explicit conversion advice and simple literal string
+    concatenation. Other diagnoses still rely on the supplied documentation and
+    the model; this is not a general semantic verifier.
+    """
+    advised_calls = set(re.findall(r"\b(str|int|float|bool)\s*\(", generated.fix))
+    actual_calls = {node.func.id for node in ast.walk(corrected_tree)
+                    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    if not advised_calls <= actual_calls:
+        raise ValueError("Fix code does not implement its conversion advice")
+    if re.search(r"\b(?:use|using)\s+(?:an?\s+)?f[- ]string\b", generated.fix, re.I):
+        if not any(isinstance(node, ast.JoinedStr) for node in ast.walk(corrected_tree)):
+            raise ValueError("Fix recommends an f-string but does not show one")
+
+    original_source = request.code.strip()
+    try:
+        original = _statement_value(ast.parse(original_source))
+    except (SyntaxError, ValueError, RecursionError):
+        return generated.cause
+    if not (isinstance(original, ast.BinOp) and isinstance(original.op, ast.Add)
+            and isinstance(original.left, ast.Constant) and isinstance(original.right, ast.Constant)
+            and isinstance(original.left.value, str) != isinstance(original.right.value, str)):
+        return generated.cause
+
+    original_parts = [original.left, original.right]
+    string_index = 0 if isinstance(original.left.value, str) else 1
+    value_index = 1 - string_index
+    string_literal = original_parts[string_index]
+    value_literal = original_parts[value_index]
+    corrected = _statement_value(corrected_tree)
+
+    def same_expression(left: ast.AST, right: ast.AST) -> bool:
+        return ast.dump(left, include_attributes=False) == ast.dump(right, include_attributes=False)
+
+    implements_conversion = False
+    if isinstance(corrected, ast.BinOp) and isinstance(corrected.op, ast.Add):
+        corrected_parts = [corrected.left, corrected.right]
+        converted = corrected_parts[value_index]
+        keeps_string = same_expression(corrected_parts[string_index], string_literal)
+        converts_value = (
+            isinstance(converted, ast.Call) and isinstance(converted.func, ast.Name)
+            and converted.func.id == "str" and len(converted.args) == 1 and not converted.keywords
+            and same_expression(converted.args[0], value_literal)
+        )
+        replaces_with_string = (isinstance(converted, ast.Constant)
+                                and isinstance(converted.value, str)
+                                and converted.value == str(value_literal.value))
+        implements_conversion = keeps_string and (converts_value or replaces_with_string)
+        # Numeric addition is also legitimate when the original string is a
+        # number and the advice calls for converting that string instead.
+        numeric_conversion = corrected_parts[string_index]
+        if (not implements_conversion
+                and isinstance(value_literal.value, (int, float, complex))
+                and same_expression(corrected_parts[value_index], value_literal)
+                and isinstance(numeric_conversion, ast.Call)
+                and isinstance(numeric_conversion.func, ast.Name)
+                and numeric_conversion.func.id in {"int", "float"}
+                and len(numeric_conversion.args) == 1 and not numeric_conversion.keywords
+                and same_expression(numeric_conversion.args[0], string_literal)
+                and not re.search(r"\bconvert\b[^.]{0,100}\bto (?:a )?string\b", generated.fix, re.I)):
+            converter = {"int": int, "float": float}[numeric_conversion.func.id]
+            # Only parse the literal's value with a built-in conversion; never
+            # evaluate the original or corrected program.
+            converter(string_literal.value)
+            implements_conversion = True
+    elif isinstance(corrected, ast.JoinedStr) and len(corrected.values) == 2:
+        converted = corrected.values[value_index]
+        implements_conversion = (
+            same_expression(corrected.values[string_index], string_literal)
+            and isinstance(converted, ast.FormattedValue)
+            and converted.conversion in {-1, 115} and converted.format_spec is None
+            and same_expression(converted.value, value_literal)
+        )
+    if not implements_conversion:
+        raise ValueError("Fix does not correct the original string concatenation")
+
+    def operand_description(node: ast.Constant) -> str:
+        expression = ast.get_source_segment(original_source, node) or repr(node.value)
+        if len(expression) > 120:
+            expression = expression[:117] + "..."
+        return f"{expression} ({type(node.value).__name__})"
+
+    return (
+        f"The original + expression combines {operand_description(original.left)} with "
+        f"{operand_description(original.right)}; string concatenation requires both operands "
+        "to be strings."
+    )
+
+
 def ask_rag_llm(request: AskRequest, retrieved_chunks: list[RetrievedChunk]) -> AskResponse:
     """Explain the user's input using exact, source-backed quote selections."""
     if not retrieved_chunks:
@@ -136,9 +238,17 @@ def ask_rag_llm(request: AskRequest, retrieved_chunks: list[RetrievedChunk]) -> 
         "the cause or the conversion while another rule establishes the other fact. "
         "Otherwise return insufficient_context, supporting_quote_id none, a helpful message, "
         "and empty explanation fields and corrected_code. "
-        "For ok, message is empty. meaning explains the incompatible operation; cause "
-        "identifies the operands in the USER'S code; fix describes the documented correction; "
-        "reasoning explains why that correction works. Each is one short sentence. "
+        "For ok, message is empty. meaning explains the incompatible operation. "
+        "cause describes ONLY the original failing expression, its original operands, "
+        "and the documented rule it violates BEFORE any correction. Never describe the "
+        "corrected expression or a successful conversion as the original failure. "
+        "Distinguish the concatenation operator from a conversion function: str() converts "
+        "a value to a string; it does not concatenate the operands. "
+        "fix recommends ONE documented correction that corrected_code actually implements. "
+        "Do not recommend str() while showing an f-string, or claim to convert a value "
+        "while leaving that value unconverted in the code. "
+        "reasoning explains why the SHOWN corrected_code satisfies the documented rule, "
+        "without contradicting Cause. Each explanation is one short sentence. "
         "corrected_code must be the corrected USER code, preserving its literals and names "
         "where the correction does not require changing them. Apply the general rule to "
         "the submitted expression, not to an example from a book. Do not invent variables.\n"
@@ -193,11 +303,12 @@ def ask_rag_llm(request: AskRequest, retrieved_chunks: list[RetrievedChunk]) -> 
             raise ValueError("Answer diagnoses a documentation example instead of the user")
         if not generated.corrected_code.strip():
             raise ValueError("Missing corrected user code")
-        # Parse syntax only; never execute submitted or generated code.
-        ast.parse(generated.corrected_code)
+        # Parse and compare syntax only; never execute submitted or generated code.
+        corrected_tree = ast.parse(generated.corrected_code)
+        cause = answer_consistency(request, generated, corrected_tree)
         sections = [
             Section(title="Meaning", text=generated.meaning),
-            Section(title="Cause", text=generated.cause),
+            Section(title="Cause", text=cause),
             Section(title="Fix", text=generated.fix, code=generated.corrected_code),
             Section(title="Reasoning", text=generated.reasoning),
         ]
