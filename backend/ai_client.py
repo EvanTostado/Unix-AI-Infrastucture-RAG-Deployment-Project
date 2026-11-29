@@ -43,7 +43,7 @@ def failure(status: Status, message: str) -> AskResponse:
 
 
 def get_embedding(text: str) -> list[float]:
-    """Use the ingestion model for future pgvector query retrieval."""
+    """Use the ingestion model for pgvector query retrieval."""
     response = requests.post(
         f"{OLLAMA_BASE_URL}/api/embed",
         json={"model": EMBED_MODEL, "input": text},
@@ -155,7 +155,7 @@ def ask_rag_llm(request: AskRequest, retrieved_chunks: list[RetrievedChunk]) -> 
         return failure("invalid_ai_response", "The AI service returned an invalid answer. Please try again.")
 
 
-# Hand-supplied context proves generation only; pgvector retrieval is the next step.
+# Hand-supplied context keeps this standalone generation example independent of PostgreSQL.
 EXAMPLE_REQUEST = AskRequest(
     question="Why does combining this text and number produce a TypeError?",
     code='"Age: " + 25',

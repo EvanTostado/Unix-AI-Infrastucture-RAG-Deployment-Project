@@ -46,5 +46,5 @@ docker compose -f database-rag/docker-compose.db.yml run --rm ingestion python -
 ```
 
 For a populated database, a repeat ingestion should skip both bundled PDFs and
-leave the row count unchanged. `/api/ask` remains in mock mode until retrieval
-and live orchestration are connected.
+leave the row count unchanged. Live `/api/ask` uses the indexed chunks for
+retrieval and generation; explicit mock mode is available for connection checks.

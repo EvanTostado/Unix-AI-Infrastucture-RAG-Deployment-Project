@@ -12,7 +12,7 @@ services:
     env_file:
       - ./database-rag/.env
     environment:
-      API_MOCK_MODE: "true"
+      API_MOCK_MODE: "${API_MOCK_MODE:-false}"
       OLLAMA_BASE_URL: "http://ai-lb:11434"
       DB_HOST: postgres
       DB_PORT: "5432"

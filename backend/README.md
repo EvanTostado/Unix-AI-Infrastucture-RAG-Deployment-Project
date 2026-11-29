@@ -2,8 +2,9 @@
 
 FastAPI implements `POST /api/ask` using the [version 1 contract](../docs/api-contract.md).
 Requests and outgoing envelopes are validated with Pydantic. Submitted code and
-tracebacks remain text; they are never executed. No database or AI client is
-called in this step.
+tracebacks remain text; they are never executed. Live requests retrieve pgvector
+chunks and pass them to the Ollama client. Both blocking operations run together
+in a worker thread, outside the async route event loop.
 
 ## Run with the web stack
 
@@ -33,14 +34,22 @@ docker compose -f docker-compose.web.yml exec -T backend python -m backend.check
 
 The output reports reachability, pgvector version, table existence, total rows,
 and rows with nonempty text and 768-dimensional embeddings. Zero rows means
-ingestion is still needed. This configures connectivity; `/api/ask` still uses
-the explicitly enabled mock mode until live orchestration is implemented.
+ingestion is still needed. Live `/api/ask` returns `insufficient_context` without
+calling generation when no chunks pass the relevance cutoff.
 Stop the web stack before taking down the AI or database tiers so their shared
 networks can be removed.
 
 The backend Dockerfile uses Python 3.12, installs `requirements.txt`, copies the `backend` package under `/app`, and runs Uvicorn on `0.0.0.0:8001`. Web Nginx forwards `/api/` to `backend:8001`; only Nginx is published on host port 8080. Use `http://localhost:8080/api/ask` for the sample curl below when using Compose. In Codespaces, forward port 8080 for browser access.
 
-Compose sets `API_MOCK_MODE: "true"`. The variable must contain underscores, not hyphens. After changing the environment, recreate the backend with `docker compose -f docker-compose.web.yml up -d --force-recreate backend`; after source changes use `docker compose -f docker-compose.web.yml up -d --build backend`.
+Compose defaults to live mode (`API_MOCK_MODE=false`). To use the fixed
+fixture instead, run:
+
+```bash
+API_MOCK_MODE=true docker compose -f docker-compose.web.yml up -d --force-recreate backend
+```
+
+Return to live mode with the same command using `API_MOCK_MODE=false`.
+The variable must contain underscores, not hyphens. After changing the environment, recreate the backend with `docker compose -f docker-compose.web.yml up -d --force-recreate backend`; after source changes use `docker compose -f docker-compose.web.yml up -d --build backend`.
 
 ## Run the API directly
 
@@ -67,12 +76,19 @@ AI/retrieval ran. The fixed TypeError example is independent of the submitted
 values and is intended only to verify the API connection.
 
 `API_MOCK_MODE` accepts `true` or `false` and defaults to `false`. With mock mode
-disabled, valid requests return HTTP 503 with `status: "unavailable"` until the
-live flow is implemented. There is no automatic fallback to mock mode.
+disabled, validated input is embedded, matched against PostgreSQL, and passed
+with retrieved context to `ask_rag_llm()`. Generated outcomes use the existing
+HTTP mapping: `rate_limited` → 429, `invalid_ai_response` → 502, `unavailable` →
+503, and `timeout` → 504. Empty or unsupported context returns
+`insufficient_context` → 200 with no sections or sources. There is no automatic
+fallback to mock mode. Nginx waits up to 240 seconds for the API response so the
+embedding, database, and inference timeouts can produce the API envelope.
 
 The default complete body limit is 131072 bytes (128 KiB), including JSON syntax
 and whitespace. Set `API_MAX_BODY_BYTES` to a positive integer to change it;
-the current Nginx proxy instead enforces 120 KiB. This mismatch remains to be aligned: proxy-rejected bodies return an HTML 413 before API validation. The frontend error field also permits 12,000 characters versus the API limit of 8,000. Actual streamed bytes are counted
+the current Nginx proxy enforces 128 KiB too, but proxy-rejected bodies can
+return an HTML 413 before API validation. The frontend error field permits
+8,000 characters. Actual streamed bytes are counted
 even without `Content-Length`. Field limits are 2000 characters for `question`,
 12000 for `code`, and 8000 for `error`. Validation uses whitespace checks without
 trimming any submitted value. JSON must be UTF-8.
@@ -94,7 +110,7 @@ python -m pip install -r backend/requirements-dev.txt
 python -m pytest backend/tests -q
 ```
 
-Frontend submission, Nginx routing, and the container mock path are connected. See the [integration check record](../docs/integration-checks.md). Standalone structured AI generation is available in `backend/ai_client.py`; live API orchestration remains future work. From the repository root, run `python -m backend.ai_client` to check generation with hand-supplied Python documentation against local Ollama. The client reuses `AskRequest`, `Section`, and `AskResponse` from `backend/models.py`. Set `OLLAMA_BASE_URL` to override the default `http://127.0.0.1:11434`. The `get_embedding()` helper continues to use `nomic-embed-text`. The Compose backend port is internal, so its `/docs` page is not directly available on host port 8001; use the direct API development command above for that page.
+Frontend submission, Nginx routing, and the container mock path are connected. See the [integration check record](../docs/integration-checks.md). Live retrieval and structured generation are connected through `/api/ask`; standalone generation is also available in `backend/ai_client.py`. From the repository root, run `python -m backend.ai_client` to check generation with hand-supplied Python documentation against local Ollama. The client reuses `AskRequest`, `Section`, and `AskResponse` from `backend/models.py`. Set `OLLAMA_BASE_URL` to override the default `http://127.0.0.1:11434`. The `get_embedding()` helper continues to use `nomic-embed-text`. The Compose backend port is internal, so its `/docs` page is not directly available on host port 8001; use the direct API development command above for that page.
 
 ## Retrieve documentation chunks
 
@@ -155,5 +171,5 @@ The generation client's documentation support checks are still needed.
 
 An empty knowledge base or entirely filtered candidate set returns an empty list.
 Embedding and database failures
-propagate to the caller. This function is available independently; `/api/ask`
-still uses mock mode until live orchestration is connected.
+propagate to the caller. The live API invokes this function before generation
+and maps dependency failures into the public response envelope.

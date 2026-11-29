@@ -2,7 +2,7 @@
 
 A containerized AI project aimed at helping users understand and fix **vanilla Python errors**. The intended chatbot combines a user's question, code, and traceback with relevant documentation through retrieval-augmented generation (RAG), then explains what went wrong, why it happened, and how to fix it.
 
-Google Cloud Platform (GCP) is the intended deployment environment. This repository currently contains a frontend connected to a FastAPI development mock through Nginx, plus a separate Docker Compose AI inference tier; it does not yet provide a complete, connected RAG application or GCP provisioning configuration.
+Google Cloud Platform (GCP) is the intended deployment environment. This repository currently contains a frontend connected through Nginx to a FastAPI RAG service, PostgreSQL/pgvector document storage, and a separate Docker Compose AI inference tier. GCP provisioning configuration is not included.
 
 ## What the chatbot is designed to do
 
@@ -43,13 +43,21 @@ It is important to notice the dataset includes information about third-party dat
 | Container orchestration | `docker-compose.web.yml` builds frontend Nginx and Python 3.12 API containers. The separate AI Compose file manages model initialization, two inference replicas, shared model storage, and an AI proxy. |
 | Request routing | Web Nginx serves the UI on host port 8080 and proxies `/api/` to `backend:8001`. The separate AI Nginx provides least-connections balancing, rate limiting, timeouts, and retries. |
 | Python client | Helpers for generating embeddings and requesting answers using caller-supplied document chunks. Uses shared request/response models for structured Python explanations, retrieved sources, and inference metrics, with rate-limit and request-failure handling. |
-| Application API | FastAPI `POST /api/ask` with strict request/response validation and explicit development mock mode. Live mode returns unavailable until retrieval and inference are connected. |
-| Retrieval and integration | PDF ingestion and PostgreSQL/pgvector storage are available in `database-rag/`. The backend can reach the private database; `/api/ask` retrieval and live AI orchestration remain pending. |
+| Application API | FastAPI `POST /api/ask` validates input, retrieves pgvector chunks, and requests structured Ollama explanations in a worker thread. Explicit development mock mode remains available. |
+| Retrieval and integration | PDF ingestion and PostgreSQL/pgvector storage are available in `database-rag/`. The live API retrieves relevant chunks from the private database and supplies their source metadata to the frontend. |
 | GCP deployment | Deployment target; cloud infrastructure and deployment automation are not included yet. |
 
-**The web stack currently runs in development mock mode.** The browser calls the backend, which returns the same fixed TypeError explanation for every valid request. It makes no AI requests, performs no document retrieval, and never executes submitted code. The mock is a connection check, not a diagnosis of the submitted input.
+**The web stack defaults to live mode.** It embeds a bounded query, searches
+PostgreSQL at `postgres:5432`, and sends relevant chunks to Ollama. The frontend
+renders explanation sections and a **Retrieved context** list. When no chunk
+meets the provisional 0.30 cosine-distance cutoff, the API returns
+`insufficient_context` without calling generation. Upstream failures retain
+their documented status/HTTP mappings. Submitted code is never executed.
 
-The standalone AI client in `backend/ai_client.py` generates structured Python troubleshooting explanations from caller-supplied context. Retrieval and live API orchestration remain future work.
+For a fixed development fixture, run
+`API_MOCK_MODE=true docker compose -f docker-compose.web.yml up -d --force-recreate backend`.
+Mock responses explicitly state that no AI/retrieval ran. Use the same command
+with `API_MOCK_MODE=false` to restore live mode.
 
 ## Intended RAG workflow
 
@@ -87,21 +95,21 @@ The web load balancer distributes browser traffic across the web replicas. The a
 5. Route inference through Nginx to an Ollama replica.
 6. Return an explanation and supporting sources to the frontend.
 
-The repository provides the inference configuration, client helpers, and a validation/mock API for parts of this workflow. Browser-to-API integration and offline PDF indexing are implemented; API retrieval and live AI orchestration remain future work.
+The repository provides the inference configuration, client helpers, and a validation/mock API for parts of this workflow. Browser-to-API integration, offline PDF indexing, and live retrieval/generation are implemented. The scaling and GCP deployment in the diagram remain planned.
 
 ## Repository layout
 
 ```text
 .
 ├── README.md
-├── docker-compose.web.yml        # Frontend + API development mock stack
+├── docker-compose.web.yml        # Frontend + live RAG API stack
 ├── docs/
 │   ├── api-contract.md           # API schema and live-flow target
 │   └── integration-checks.md     # Verified results and browser checklist
 ├── backend/
 │   ├── README.md                 # API setup, mock mode, and contract checks
 │   ├── Dockerfile                # Python 3.12 + Uvicorn on port 8001
-│   ├── app.py                    # POST /api/ask and envelope error handling
+│   ├── app.py                    # POST /api/ask live orchestration and errors
 │   ├── models.py                 # Validated request and response models
 │   ├── ai_client.py              # Embedding and structured generation helpers
 │   └── tests/test_api.py         # Request and response contract checks
@@ -140,7 +148,7 @@ directly to starting or rebuilding the web stack.
 
 Open `http://localhost:8080`, then select **Load example → Get explanation**. In GitHub Codespaces, add `8080` in the **Ports** tab with **Forward a Port**, then use its **Open in Browser** link. Ports 3000 and 3001 are not the web endpoint configured by this Compose file.
 
-The request path is browser → web Nginx on port 8080 → FastAPI at `backend:8001` on the Compose network. The backend is not published directly to the host. Compose explicitly sets `API_MOCK_MODE: "true"` (underscores are required). The mock flow makes no inference or database calls, though Compose startup requires the shared AI and database networks to exist.
+The request path is browser → web Nginx on port 8080 → FastAPI at `backend:8001` on the Compose network. The backend is not published directly to the host. Compose defaults `API_MOCK_MODE` to `false` (underscores are required). Explicit mock mode makes no inference or database calls, though Compose startup requires the shared AI and database networks to exist.
 
 Opening `index.html` directly, using Live Preview, or serving the folder with `python -m http.server` does not provide the `/api/` proxy. Use the Compose URL for integration testing.
 
@@ -197,4 +205,4 @@ See [the AI-tier setup notes](ai-tier/SETUP.md) for additional context.
 
 ## Path to a connected GCP deployment
 
-The next implementation steps follow [the API contract](docs/api-contract.md): finish the documented UI/proxy limits, align and validate structured Python generation, and add vector retrieval to the API. Documentation ingestion and GCP hosting, networking, access controls, and deployment automation must also be defined before the project can be presented as a deployed end-to-end service.
+The next implementation steps follow [the API contract](docs/api-contract.md): evaluate retrieval and answer quality against a labeled Python query set, calibrate the relevance cutoff after indexing, and define GCP hosting, networking, access controls, and deployment automation before the project can be presented as a deployed end-to-end service.
