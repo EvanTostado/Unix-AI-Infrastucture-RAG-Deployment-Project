@@ -132,13 +132,8 @@ class BatchProcessor:
             file_patterns
         )
 
-        processed_files = self._load_checkpoint()
-
-        documents = [
-            doc
-            for doc in documents
-            if str(doc) not in processed_files
-        ]
+        # Local checkpoints are informational. Only PostgreSQL can confirm that
+        # every expected chunk still exists after a restore or a fresh database.
 
         self.progress = BatchProgress(
             total_documents=len(documents)
@@ -243,16 +238,13 @@ class BatchProcessor:
 
                 return ProcessingResult(
                     file_path=str(file_path),
-                    status=DocumentStatus.SKIPPED,
+                    status=DocumentStatus.FAILED,
                     error_message="Empty content"
                 )
 
             metadata = {
                 "source": str(file_path),
-                "title": document.metadata.get(
-                    "title",
-                    file_path.stem
-                ),
+                "title": document.metadata.get("title") or file_path.stem,
                 "file_type": document.file_type
             }
 
@@ -280,11 +272,21 @@ class BatchProcessor:
                 for chunk in chunks
             ]
 
-            embeddings = self.embed(
-                texts
-            )
+            if not chunks:
+                raise ValueError("Document produced no chunks")
 
-            self.vector_store.add_batch(
+            ids = [chunk.chunk_id for chunk in chunks]
+            if self.vector_store.document_is_current(str(file_path), ids):
+                return ProcessingResult(
+                    file_path=str(file_path),
+                    status=DocumentStatus.SKIPPED,
+                    chunks_created=len(chunks),
+                )
+
+            embeddings = self.embed(texts)
+
+            self.vector_store.replace_document(
+                source=str(file_path),
                 ids=[
                     chunk.chunk_id
                     for chunk in chunks
@@ -297,6 +299,7 @@ class BatchProcessor:
                 ]
             )
 
+            self.logger.info("Stored %s: %d chunks", file_path.name, len(chunks))
             return ProcessingResult(
                 file_path=str(file_path),
                 status=DocumentStatus.COMPLETED,
@@ -344,33 +347,6 @@ class BatchProcessor:
 
         return sorted(set(docs))
 
-    def _load_checkpoint(self):
-
-        if not self.checkpoint_dir:
-            return set()
-
-        checkpoint = (
-            self.checkpoint_dir /
-            "processed_files.json"
-        )
-
-        if not checkpoint.exists():
-            return set()
-
-        try:
-
-            with open(
-                checkpoint,
-                "r"
-            ) as file:
-
-                return set(
-                    json.load(file)
-                )
-
-        except Exception:
-            return set()
-
     def _save_checkpoint(self):
 
         if not self.checkpoint_dir:
@@ -386,15 +362,16 @@ class BatchProcessor:
             "processed_files.json"
         )
 
-        processed = [
+        processed = sorted({
             result.file_path
             for result in self.results
-            if result.status ==
-            DocumentStatus.COMPLETED
-        ]
+            if result.status in (DocumentStatus.COMPLETED, DocumentStatus.SKIPPED)
+            and result.chunks_created > 0
+        })
 
+        temporary = checkpoint.with_suffix(".tmp")
         with open(
-            checkpoint,
+            temporary,
             "w"
         ) as file:
 
@@ -403,6 +380,7 @@ class BatchProcessor:
                 file,
                 indent=2
             )
+        temporary.replace(checkpoint)
 
     def summary(self):
 

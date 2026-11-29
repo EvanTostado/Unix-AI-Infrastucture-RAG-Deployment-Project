@@ -28,6 +28,7 @@ from ingestion.chunker import RecursiveCharacterChunker
 from ingestion.metadata import MetadataExtractor
 from ingestion.batch import BatchProcessor, BatchProgress
 from ingestion.vector_store import PgVectorStore
+from ingestion.validation import validate_embeddings
 
 
 logging.basicConfig(
@@ -69,23 +70,20 @@ def create_embedding_function():
 
         embeddings = []
 
-        for text in texts:
-
+        for start in range(0, len(texts), 16):
+            batch = texts[start:start + 16]
             response = requests.post(
-                f"{ollama_url}/api/embeddings",
-                json={
-                    "model": "nomic-embed-text",
-                    "prompt": text
-                },
-                timeout=120
+                f"{ollama_url}/api/embed",
+                json={"model": "nomic-embed-text", "input": batch},
+                timeout=120,
             )
-
             response.raise_for_status()
+            vectors = response.json()["embeddings"]
+            validate_embeddings(vectors, len(batch))
+            embeddings.extend(vectors)
+            logger.info("Embedded %d/%d chunks", len(embeddings), len(texts))
 
-            embeddings.append(
-                response.json()["embedding"]
-            )
-
+        validate_embeddings(embeddings, len(texts))
         return embeddings
 
     return embed
@@ -182,75 +180,78 @@ async def main():
 
     vector_store = PgVectorStore()
 
-    processor = BatchProcessor(
-        extractor_registry=registry,
-        chunker=chunker,
-        embedding_function=embed_function,
-        vector_store=vector_store,
-        metadata_extractor=metadata_extractor,
-        max_workers=1,
-        batch_size=8,
-        checkpoint_dir=checkpoint_dir
-    )
-
-    def on_progress(progress: BatchProgress):
-
-        print(
-            f"\r"
-            f"{progress.processed}/"
-            f"{progress.total_documents} "
-            f"({progress.completion_percentage:.1f}%) "
-            f"| Success: {progress.successful} "
-            f"| Failed: {progress.failed} "
-            f"| Speed: "
-            f"{progress.documents_per_second:.2f}/s",
-            end=""
+    try:
+        processor = BatchProcessor(
+            extractor_registry=registry,
+            chunker=chunker,
+            embedding_function=embed_function,
+            vector_store=vector_store,
+            metadata_extractor=metadata_extractor,
+            max_workers=1,
+            batch_size=8,
+            checkpoint_dir=checkpoint_dir
         )
 
-    logger.info(
-        "Starting ingestion..."
-    )
+        def on_progress(progress: BatchProgress):
 
-    results = await processor.process_directory(
-        directory=documents_dir,
-        recursive=True,
-        file_patterns=["*.pdf"],
-        progress_callback=on_progress
-    )
+            print(
+                f"\r"
+                f"{progress.processed}/"
+                f"{progress.total_documents} "
+                f"({progress.completion_percentage:.1f}%) "
+                f"| Success: {progress.successful} "
+                f"| Failed: {progress.failed} "
+                f"| Speed: "
+                f"{progress.documents_per_second:.2f}/s",
+                end=""
+            )
 
-    print("\n")
-    print("=" * 60)
-    print("INGESTION COMPLETE")
-    print("=" * 60)
+        logger.info(
+            "Starting ingestion..."
+        )
 
-    summary = processor.summary()
+        results = await processor.process_directory(
+            directory=documents_dir,
+            recursive=True,
+            file_patterns=["*.pdf"],
+            progress_callback=on_progress
+        )
 
-    print(f"Processed: {summary.get('processed', 0)}")
-    print(f"Successful: {summary.get('successful', 0)}")
-    print(f"Failed: {summary.get('failed', 0)}")
-    print(f"Skipped: {summary.get('skipped', 0)}")
+        print("\n")
+        print("=" * 60)
+        print("INGESTION COMPLETE")
+        print("=" * 60)
 
-    failures = [
-        result
-        for result in results
-        if result.status.value == "failed"
-    ]
+        summary = processor.summary()
 
-    if failures:
+        print(f"Processed: {summary.get('processed', 0)}")
+        print(f"Successful: {summary.get('successful', 0)}")
+        print(f"Failed: {summary.get('failed', 0)}")
+        print(f"Skipped: {summary.get('skipped', 0)}")
 
-        print("\nFailures:")
+        failures = [
+            result
+            for result in results
+            if result.status.value == "failed"
+        ]
 
-        for failure in failures:
+        if failures:
 
-            print(f"{failure.file_path}")
-            print(f"  {failure.error_message}")
+            print("\nFailures:")
 
-    vector_store.close()
+            for failure in failures:
 
-    logger.info(
-        "Shutdown complete."
-    )
+                print(f"{failure.file_path}")
+                print(f"  {failure.error_message}")
+
+        logger.info(
+            "Shutdown complete."
+        )
+
+        return 1 if failures else 0
+    finally:
+        vector_store.close()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    raise SystemExit(asyncio.run(main()))

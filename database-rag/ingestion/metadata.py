@@ -133,10 +133,7 @@ class MetadataExtractor:
                 stat.st_mtime
             ),
             ingested_at=datetime.now(),
-            title=document_metadata.get(
-                "title",
-                file_path.stem
-            ),
+            title=document_metadata.get("title") or file_path.stem,
             author=document_metadata.get(
                 "author",
                 ""

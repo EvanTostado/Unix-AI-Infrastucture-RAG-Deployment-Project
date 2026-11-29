@@ -32,7 +32,7 @@ services:
 
     container_name: rag-ingestion
 
-    restart: unless-stopped
+    restart: "no"
 
     depends_on:
       postgres:
@@ -47,6 +47,7 @@ services:
 
       DOCUMENTS_DIR: /data/documents
       CHECKPOINT_DIR: /data/checkpoints
+      OLLAMA_URL: http://ai-lb:11434
 
     volumes:
       - ./documents:/data/documents:ro

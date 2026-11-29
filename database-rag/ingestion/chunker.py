@@ -111,7 +111,15 @@ class RecursiveCharacterChunker:
             chunk_index=index,
             start_char=start,
             end_char=start + len(text),
-            metadata=metadata,
+            metadata={
+                **metadata,
+                "source_name": metadata.get("file_name", metadata.get("source", "")),
+                "chunk_index": index,
+                "start_char": start,
+                "end_char": start + len(text),
+                "ingestion_version": 2,
+                "embedding_model": "nomic-embed-text",
+            },
             chunk_id=chunk_id
         )
 
