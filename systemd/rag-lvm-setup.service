@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify and mount RAG database LVM storage
+Requires=dev-disk-by\x2did-google\x2drag\x2ddata.device
+After=dev-disk-by\x2did-google\x2drag\x2ddata.device
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/setup-rag-lvm.sh
+RemainAfterExit=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target
