@@ -1,17 +1,23 @@
-"""Step 1 API: strict validation and an explicitly enabled development fixture."""
+"""Validated troubleshooting API with live retrieval and explicit mock mode."""
 
 import json
 import logging
 import os
 from dataclasses import dataclass
 
-from fastapi import FastAPI, Request
+import psycopg2
+import requests
+
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException
+from starlette.concurrency import run_in_threadpool
 
+from backend.ai_client import ask_rag_llm, failure
 from backend.models import AskRequest, AskResponse, HTTP_STATUS, Status
+from backend.retrieval import retrieve_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +74,28 @@ def reject_json_constant(value: str) -> None:
     raise ValueError("Nonstandard JSON constant")
 
 
+def live_answer(request: AskRequest) -> AskResponse:
+    """Run blocking retrieval and generation together in a worker thread."""
+    try:
+        chunks = retrieve_chunks(request, top_k=2)
+        if not chunks:
+            return failure("insufficient_context", "No documentation met the relevance cutoff for this question.")
+        return ask_rag_llm(request, chunks)
+    except (requests.exceptions.Timeout, psycopg2.errors.QueryCanceled):
+        return failure("timeout", "A required service timed out. Please try again.")
+    except requests.exceptions.HTTPError as exc:
+        code = exc.response.status_code if exc.response is not None else None
+        if code == 429:
+            return failure("rate_limited", "Please wait a few seconds and try again.")
+        if code in {408, 504}:
+            return failure("timeout", "A required service timed out. Please try again.")
+        return failure("unavailable", "A required service is temporarily unavailable. Please try again.")
+    except (ValueError, KeyError, IndexError, TypeError):
+        return failure("invalid_ai_response", "A required service returned an invalid response. Please try again.")
+    except (requests.exceptions.RequestException, psycopg2.Error):
+        return failure("unavailable", "A required service is temporarily unavailable. Please try again.")
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings.from_env()
     app = FastAPI(title="Python Troubleshooting API", version="1")
@@ -112,7 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "content": {"application/json": {"schema": AskRequest.model_json_schema()}},
         }},
     )
-    async def ask(request: Request) -> AskResponse | JSONResponse:
+    async def ask(request: Request, response: Response) -> AskResponse | JSONResponse:
         media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if media_type != "application/json":
             return outcome("unsupported_media_type", "Send the request as application/json.")
@@ -129,7 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return outcome("invalid_json", "Send a valid UTF-8 JSON request body.")
         try:
             # Validation checks whitespace but retains every original character.
-            AskRequest.model_validate(data)
+            submission = AskRequest.model_validate(data)
         except ValidationError:
             return outcome(
                 "invalid_request",
@@ -139,7 +167,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         if settings.mock_mode:
             return mock_answer()
-        return outcome("unavailable", "The live AI/retrieval service is not implemented yet.")
+        answer = await run_in_threadpool(live_answer, submission)
+        response.status_code = HTTP_STATUS[answer.status]
+        return answer
 
     return app
 

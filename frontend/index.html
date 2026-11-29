@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Python troubleshooting · Sample prototype</title>
+  <title>Python troubleshooting</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="sample-responses.js"></script>
   <script defer src="app.js"></script>
@@ -15,9 +15,9 @@
       <h1>A little clarity for your next fix.</h1>
       <p>Describe your question, share your code, and include the error.</p>
     </header>
-    <aside class="notice" aria-label="Sample mode notice">
-      <strong>Development mock mode.</strong>
-      The server returns a fixed example. No AI or document retrieval runs
+    <aside class="notice" aria-label="About explanations">
+      <strong>Answers from Python documentation.</strong>
+      Explanations use retrieved passages. If the documents do not support an answer, we will say so.
     </aside>
     <div class="workspace">
       <section class="card" aria-labelledby="input-title">
@@ -35,21 +35,22 @@
           <textarea id="error" class="code" rows="4" maxlength="8000" required spellcheck="false" placeholder="Paste the error message here"></textarea>
           <p id="validation" class="validation" role="alert"></p>
           <button id="submit" type="submit">Get explanation</button>
-          <p class="hint">Demonstrates one example only. Other code cannot be diagnosed in sample mode.</p>
+          <p class="hint">Your code is treated as text and is never executed.</p>
         </form>
       </section>
       <section class="card" aria-labelledby="answer-title" id="response-panel" aria-busy="false">
-        <p class="eyebrow">SAMPLE CONTENT</p>
+        <p class="eyebrow">PYTHON DOCUMENTATION</p>
         <h2 id="answer-title">Explanation</h2>
-        <p id="status" role="status" aria-live="polite">Load the example to explore a prewritten explanation.</p>
+        <p id="status" role="status" aria-live="polite">Submit your question or load the example to get started.</p>
         <div id="answer"></div>
-        <section class="sources" aria-labelledby="sources-title">
-          <h3 id="sources-title">Sources · sample content</h3>
-          <p>No retrieval is connected. Explanations are manually written demo content, not retrieved sources.</p>
+        <section class="sources" id="sources-panel" aria-labelledby="sources-title" hidden>
+          <h3 id="sources-title">Retrieved context</h3>
+          <p>Documentation supplied to the explanation, rather than citations for each sentence.</p>
+          <ul id="retrieved-sources"></ul>
         </section>
       </section>
     </div>
-    <footer>Frontend prototype · Local sample responses only</footer>
+    <footer>Python troubleshooting · Grounded in retrieved documentation</footer>
   </main>
 </body>
 </html>

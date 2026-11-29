@@ -1,6 +1,6 @@
 # Python Troubleshooting API Contract
 
-Version: 1. Request/response validation, explicit development mock mode, web Nginx proxy routing, and frontend API submission are implemented. Live generation and retrieval below remain implementation targets. See [integration checks](integration-checks.md) for verified behavior and remaining gaps.
+Version: 1. Request/response validation, explicit development mock mode, web Nginx proxy routing, and frontend API submission are implemented. Live pgvector retrieval, Ollama generation, worker-thread orchestration, and frontend context rendering are implemented. See [integration checks](integration-checks.md) for verified behavior and remaining gaps.
 
 ## Endpoint and scope
 
@@ -127,7 +127,13 @@ Retain available metrics from the existing AI client: `ttft_seconds`, `tokens_pe
 
 The form now posts JSON to the relative `/api/ask` URL, renders `message` and sections with `textContent`, preserves submitted inputs after errors, and restores controls in `finally`. Load example still reads its inputs from `sample-responses.js`, but submission no longer calls its local response provider. The browser displays API error messages from JSON responses and a generic message for connection or JSON-parsing failures.
 
-Remaining work: render retrieved context when live responses become available, finish updating sample-specific labels, and validate the response envelope/status before treating sections as an answer. The error textarea currently allows 12,000 characters versus the API's 8,000. Nginx currently enforces 120 KiB versus the API's 128 KiB, and proxy errors can be HTML. These current limits differ from the target contract; the frontend catches JSON-parsing failures.
+The frontend renders sections only for successful `ok` or `mock` responses.
+Live `sources` appear as **Retrieved context**, using titles and basenames via
+`textContent`; new requests and example loads clear previous sources. Empty
+context and error outcomes show their message without explanation sections.
+The textarea/API error limit is 8,000 characters and both body limits are 128 KiB.
+Proxy errors can still be HTML; the frontend catches JSON-parsing failures.
+Nginx waits up to 240 seconds for the API's bounded upstream calls.
 
 Run the UI through `docker-compose.web.yml`, not a standalone static preview. See [frontend startup instructions](../frontend/README.md) for Codespaces forwarding and image rebuilds.
 
@@ -141,10 +147,14 @@ Run the UI through `docker-compose.web.yml`, not a standalone static preview. Se
 - Dependency failures, timeouts, rate limits, and malformed model output produce distinct documented outcomes.
 - Submitted code is never executed and public sources contain no internal filesystem paths.
 
-## Implementation order
+## Current live flow
 
-1. Implemented: request/response models and POST /api/ask with an explicit mock mode.
-2. Implemented for mock mode: Nginx API proxy routing, frontend submission, and section rendering. UI labels, source rendering, and limit alignment remain.
-3. Verify structured Python generation in `backend/ai_client.py` locally; preserve available metrics. The standalone client is adapted; live API orchestration remains pending.
-4. Add pgvector retrieval against the database branch schema and wire the live flow.
-5. Verify the connected services on shared Docker networks before VM deployment.
+After request validation, mock mode returns its fixed fixture without invoking
+dependencies. Live mode runs retrieval and generation together through
+`run_in_threadpool`, keeping blocking PostgreSQL and Ollama operations outside
+the async route event loop. Retrieval defaults to four candidates and a
+provisional maximum cosine distance of 0.30. Empty context skips generation and
+returns `insufficient_context`. Generation outcomes use the status table above;
+embedding HTTP errors, database failures, and upstream timeouts also map to the
+public envelope without leaking internal exception text. The UI displays source
+metadata supplied by the backend, without inventing URLs or PDF page numbers.
