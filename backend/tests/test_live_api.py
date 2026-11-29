@@ -42,6 +42,7 @@ def test_live_passes_validated_input_and_exact_context_to_generation(dependencie
     submission = retrieve.call_args.args[0]
     assert isinstance(submission, AskRequest)
     assert submission.model_dump() == VALID
+    retrieve.assert_called_once_with(submission, top_k=2)
     generate.assert_called_once_with(submission, retrieve.return_value)
     assert result.json()['sources'] == [{'chunk_id': 'real-1', 'file_name': 'python.pdf'}]
 
@@ -125,7 +126,7 @@ def test_both_blocking_dependencies_run_outside_route_event_loop(dependencies):
     retrieve, generate = dependencies
     worker_threads = []
 
-    def retrieve_in_worker(submission):
+    def retrieve_in_worker(submission, top_k=2):
         with pytest.raises(RuntimeError, match='no running event loop'):
             asyncio.get_running_loop()
         worker_threads.append(threading.get_ident())
@@ -159,7 +160,7 @@ def test_validation_remains_responsive_during_blocking_retrieval(dependencies):
     started = threading.Event()
     release = threading.Event()
 
-    def blocking_retrieval(submission):
+    def blocking_retrieval(submission, top_k=2):
         started.set()
         assert release.wait(3), 'Test did not release the retrieval worker'
         return [CHUNK]
@@ -183,29 +184,31 @@ def test_validation_remains_responsive_during_blocking_retrieval(dependencies):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize('quote,status', [
-    (CHUNK.content, 'ok'),
-    ('A passage the documents do not contain.', 'insufficient_context'),
+@pytest.mark.parametrize('quote_id,status', [
+    ('q1', 'ok'),
+    ('none', 'insufficient_context'),
+    ('unknown', 'invalid_ai_response'),
 ])
-def test_live_route_uses_real_generation_client_and_grounding_check(monkeypatch, quote, status):
-    monkeypatch.setattr('backend.app.retrieve_chunks', lambda _: [CHUNK])
+def test_live_route_uses_real_generation_client_and_grounding_check(monkeypatch, quote_id, status):
+    monkeypatch.setattr('backend.app.retrieve_chunks', lambda _, **kwargs: [CHUNK])
     upstream = Mock()
     upstream.status_code = 200
     upstream.json.return_value = {
         'done': True,
         'response': json.dumps({
-            'status': 'ok', 'supporting_quote': quote, 'message': '',
+            'status': 'ok', 'supporting_quote_id': quote_id, 'message': '',
             'meaning': 'The operands have incompatible types.',
             'cause': 'A string is combined with an integer.',
             'fix': 'Convert the integer with str(25).',
             'reasoning': 'Both operands will be strings.',
+            'corrected_code': '"Age: " + str(25)',
         }),
     }
     post = Mock(return_value=upstream)
     monkeypatch.setattr('backend.ai_client.requests.post', post)
     with TestClient(create_app(Settings())) as client:
         result = client.post('/api/ask', json=VALID)
-    assert result.status_code == 200
+    assert result.status_code == HTTP_STATUS[status]
     assert result.json()['status'] == status
     assert post.call_args.args[0].endswith('/api/generate')
     assert CHUNK.content in post.call_args.kwargs['json']['prompt']

@@ -83,7 +83,7 @@ def test_mock_is_explicit_fixed_fixture(client):
 def test_live_mode_does_not_fall_back_to_mock(monkeypatch):
     import psycopg2
 
-    def unavailable(_):
+    def unavailable(_, **kwargs):
         raise psycopg2.OperationalError("private database details")
 
     monkeypatch.setattr("backend.app.retrieve_chunks", unavailable)

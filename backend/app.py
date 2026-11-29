@@ -77,7 +77,7 @@ def reject_json_constant(value: str) -> None:
 def live_answer(request: AskRequest) -> AskResponse:
     """Run blocking retrieval and generation together in a worker thread."""
     try:
-        chunks = retrieve_chunks(request)
+        chunks = retrieve_chunks(request, top_k=2)
         if not chunks:
             return failure("insufficient_context", "No documentation met the relevance cutoff for this question.")
         return ask_rag_llm(request, chunks)
