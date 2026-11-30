@@ -1,0 +1,8 @@
+[Unit]
+Description=Linux AI Docker Swarm Autoscaler
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/dgurr9866/Unix-AI-Infrastucture-RAG-Deployment-Project/scripts/autoscaling/autoscaler.py

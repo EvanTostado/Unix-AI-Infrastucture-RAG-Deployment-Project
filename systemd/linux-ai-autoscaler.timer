@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Linux AI Autoscaler Every Minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Unit=linux-ai-autoscaler.service
+
+[Install]
+WantedBy=timers.target
