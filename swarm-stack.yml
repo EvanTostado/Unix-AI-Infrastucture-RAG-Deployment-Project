@@ -1,0 +1,25 @@
+services:
+  web:
+    image: linux-ai-app-frontend:dns-fix-v1
+
+
+    ports:
+      - "8081:80"
+
+    networks:
+      - web-backend
+
+
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: any
+      update_config:
+        parallelism: 1
+        order: start-first
+
+
+networks:
+  web-backend:
+    external: true
+    name: linux-ai-web-backend
