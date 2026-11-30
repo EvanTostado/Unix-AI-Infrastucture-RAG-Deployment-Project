@@ -73,7 +73,7 @@ resource "google_compute_firewall" "allow_app_health_checks" {
 #create ubunto vm
 resource "google_compute_instance" "test_vm" {
   name         = var.vm_name
-  machine_type = "e2-medium"
+  machine_type = "e2-standard-2"
   zone         = "us-east1-b"
 
 
