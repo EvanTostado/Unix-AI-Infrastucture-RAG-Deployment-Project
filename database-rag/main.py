@@ -56,11 +56,6 @@ class SimpleRegistry:
 
 
 def create_embedding_function():
-    """
-    Uses Ollama's nomic-embed-text model
-    instead of sentence-transformers.
-    """
-
     ollama_url = os.getenv(
         "OLLAMA_URL",
         "http://ai-lb:11434"
@@ -90,15 +85,9 @@ def create_embedding_function():
 
 
 def merge_startup_pdfs(documents_dir, extractor):
-    """
-    Optional PDF merge step.
 
-    If files named merge_a.pdf and merge_b.pdf
-    exist they are combined into merged.pdf.
-    """
-
-    pdf_a = documents_dir / "merge_a.pdf"
-    pdf_b = documents_dir / "merge_b.pdf"
+    pdf_a = documents_dir / "python-basics-sample-chapters.pdf"
+    pdf_b = documents_dir / "thinkpython2.pdf"
 
     merged_output = documents_dir / "merged.pdf"
 

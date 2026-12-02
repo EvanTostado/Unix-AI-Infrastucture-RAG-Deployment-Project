@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from typing import List, Dict, Any
-import hashlib
+import hashlib #Creates IDs for chunks
 
 
 @dataclass
@@ -14,24 +14,25 @@ class Chunk:
 
 
 class RecursiveCharacterChunker:
-
+#Recursive chunker, breaks from
+#Paragraphs -> Lines -> Sentences -> Phrases -> Words -> Characters
     def __init__(
         self,
-        chunk_size=1000,
-        chunk_overlap=200,
+        chunk_size=1000, #Chunks into 1000 characters
+        chunk_overlap=200, #Has overlap to maintain context
         separators=None
     ):
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
 
-        self.separators = separators or [
+        self.separators = separators or [ #Chunk order
             "\n\n", "\n", ". ", "? ",
             "! ", "; ", ", ", " ", ""
         ]
 
     def chunk(self, text, metadata=None):
 
-        if not text.strip():
+        if not text.strip(): #Checks for empty text
             return []
 
         metadata = metadata or {}
@@ -90,7 +91,7 @@ class RecursiveCharacterChunker:
 
         return chunks
 
-    def _build_chunk(
+    def _build_chunk( #Creates chunk object
         self,
         text,
         index,

@@ -2,14 +2,15 @@
 
 import json
 import os
-from threading import Lock
+from threading import Lock #Prevents threads from changing database connection all at once
 
-import psycopg2
+import psycopg2 #Postgre driver for SQL commands
 
+#Embedding checks
 from ingestion.validation import validate_embeddings
 
-
-UPSERT_SQL = """
+#Allows for vectors to be inserted
+UPSERT_SQL = """ 
 INSERT INTO embeddings (id, text, metadata, embedding)
 VALUES (%s, %s, %s, %s)
 ON CONFLICT (id) DO UPDATE SET
@@ -19,23 +20,22 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
-class PgVectorStore:
-    def __init__(self):
+class PgVectorStore: #Database interface
+    def __init__(self): #Connection and settings
         self.conn = psycopg2.connect(
             host=os.getenv("DB_HOST", "postgres"),
             port=os.getenv("DB_PORT", "5432"),
             dbname=os.getenv("DB_NAME", "ragdb"),
             user=os.getenv("DB_USER", "postgres"),
             password=os.getenv("DB_PASSWORD"),
-            connect_timeout=10,
+            connect_timeout=10, #Timesout in 10 seconds
         )
         self._lock = Lock()
 
     def close(self):
         self.conn.close()
 
-    def document_is_current(self, source, ids):
-        # Compare the complete expected set, not just one row or a file path.
+    def document_is_current(self, source, ids): #Checks to see if document has been processed into chunks and indexes
         with self._lock, self.conn:
             with self.conn.cursor() as cursor:
                 cursor.execute("""
@@ -57,7 +57,7 @@ class PgVectorStore:
     def add(self, id, embedding, text, metadata=None):
         self.add_batch([id], [embedding], [text], [metadata or {}])
 
-    @staticmethod
+    @staticmethod #Checks embeddings, text count, metadata count, IDs, empty text and creates tuples
     def _rows(ids, embeddings, texts, metadatas):
         validate_embeddings(embeddings, len(ids))
         if len(texts) != len(ids):
@@ -76,12 +76,11 @@ class PgVectorStore:
 
     def add_batch(self, ids, embeddings, texts, metadatas=None):
         rows = self._rows(ids, embeddings, texts, metadatas)
-        # The connection context commits on success and rolls back on error.
         with self._lock, self.conn:
             with self.conn.cursor() as cursor:
                 cursor.executemany(UPSERT_SQL, rows)
 
-    def replace_document(self, source, ids, embeddings, texts, metadatas):
+    def replace_document(self, source, ids, embeddings, texts, metadatas): #Replaces old chunks with new ones by total deletion
         rows = self._rows(ids, embeddings, texts, metadatas)
         if not rows or any(metadata.get("source") != source for metadata in metadatas):
             raise ValueError("A document must have chunks with matching sources")

@@ -1,15 +1,15 @@
 import os
 import re
-import fitz
+import fitz #Opens PDFS and extracts
 
 from dataclasses import dataclass
 from typing import Dict, Any
 
-from PyPDF2 import PdfMerger
+from PyPDF2 import PdfMerger #PDF merger, no longer in use
 
 
 @dataclass
-class ExtractedDocument:
+class ExtractedDocument: #Extracted information from PDF
     content: str
     metadata: Dict[str, Any]
     source_path: str
@@ -19,20 +19,20 @@ class ExtractedDocument:
     word_count: int
 
 
-class PDFExtractor:
+class PDFExtractor: #PDF processor class
 
     def __init__(self, enable_ocr=False, ocr_language="eng"):
-        self.enable_ocr = enable_ocr
+        self.enable_ocr = enable_ocr #OCR scans pages
         self.ocr_language = ocr_language
 
-        if enable_ocr:
+        if enable_ocr: 
             import pytesseract
             from PIL import Image
 
             self.pytesseract = pytesseract
             self.Image = Image
 
-    def merge_pdfs(self, pdf1, pdf2, output):
+    def merge_pdfs(self, pdf1, pdf2, output): #PDF Merger
         merger = PdfMerger()
         merger.append(pdf1)
         merger.append(pdf2)
@@ -46,7 +46,7 @@ class PDFExtractor:
 
         pages = []
 
-        for page in doc:
+        for page in doc: #Processes each page's text
             text = page.get_text("text")
 
             if self.enable_ocr and self._is_scanned(page, text):
@@ -56,7 +56,7 @@ class PDFExtractor:
 
         content = "\n\n".join(filter(None, pages))
 
-        result = ExtractedDocument(
+        result = ExtractedDocument( 
             content=content,
             metadata={
                 "title": doc.metadata.get("title", ""),
@@ -83,7 +83,7 @@ class PDFExtractor:
             and len(page.get_images()) > 0
         )
 
-    def _ocr_page(self, page):
+    def _ocr_page(self, page): #OCR scans pages
 
         pix = page.get_pixmap(
             matrix=fitz.Matrix(300 / 72, 300 / 72)
@@ -100,7 +100,7 @@ class PDFExtractor:
             lang=self.ocr_language
         )
 
-    def _clean_text(self, text):
+    def _clean_text(self, text): #Cleans text
 
         text = re.sub(r"\s+", " ", text)
 

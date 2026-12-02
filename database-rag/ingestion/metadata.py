@@ -2,7 +2,7 @@
 Metadata extraction and enrichment.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass #Creates data containers
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -12,7 +12,7 @@ import re
 
 
 @dataclass
-class EnrichedMetadata:
+class EnrichedMetadata: #Stores all metadata from a document
 
     source_path: str
     file_name: str
@@ -37,7 +37,7 @@ class EnrichedMetadata:
 
     custom: Dict[str, Any]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, Any]: #Converts object to dictionary
 
         return {
             "source_path": self.source_path,
@@ -73,7 +73,7 @@ class MetadataExtractor:
         self.extract_entities = extract_entities
 
         self.lang_detect = None
-        self.nlp = None
+        self.nlp = None #Optional NLP to detect topics or text info
 
         if detect_language:
             try:
@@ -102,7 +102,7 @@ class MetadataExtractor:
 
         stat = file_path.stat()
 
-        content_hash = hashlib.sha256(
+        content_hash = hashlib.sha256( #Hash to prevent document overlap in processing
             content.encode("utf-8")
         ).hexdigest()
 
